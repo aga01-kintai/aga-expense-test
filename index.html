@@ -7,7 +7,7 @@
 'use strict';
 const clientId='35a0282c-530d-4a91-b72e-f61bbf7941cb';
 const expectedOrigin='https://aga01-kintai.github.io';
-const expectedPath='/aga-expense-app/';
+const expectedPath='/aga-expense-test/';
 const $=id=>document.getElementById(id);
 let auth=null, account=null, busy=false;
 const status=(msg,err=false)=>{ $('cloudStatus').textContent=msg; $('cloudStatus').style.color=err?'#a02d36':'#125a36'; };
