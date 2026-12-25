@@ -10,6 +10,7 @@ const expectedOrigin='https://aga01-kintai.github.io';
 const expectedPath='/aga-expense-test/';
 const $=id=>document.getElementById(id);
 let auth=null, account=null, busy=false;
+  window.expenseAuthSession=()=>({auth,account});
 const status=(msg,err=false)=>{ $('cloudStatus').textContent=msg; $('cloudStatus').style.color=err?'#a02d36':'#125a36'; };
 const controls=()=>{ $('mslogin').disabled=busy; $('mslogout').disabled=busy||!account; $('cloudLoad').disabled=busy||!account; $('cloudSave').disabled=busy||!account; $('cloudAccount').textContent=account?'ログイン中: '+account.username:'未ログイン'; };
 const getMonth=()=>$('month').value;
@@ -301,7 +302,7 @@ function normalize(o){return {version:1,person:o.person,month:o.month,a1:Number(
 function apply(id,o){localStorage.setItem(id.key,JSON.stringify({entries:o.entries,a1:o.a1||0,a2:o.a2||0}));$('person').value=o.person;localStorage.setItem('aga-person',o.person);$('advance1').value=o.a1||0;$('advance2').value=o.a2||0;$('month').dispatchEvent(new Event('change'));}
 function choose(id,o){if(o.person!==id.person){say('同じ月に別の氏名のデータがあります。自動上書きを停止しました。',true);halted=true;return false;}return true;}
 async function reconcile(id){const r=await remote(id), local=snapshot(id),lh=hash(local),rh=r.value?hash(normalize(r.value)):null;etag=r.etag;
- if(!r.value){base=null;lastLocal=lh;dirty=local.entries.length>0||local.a1||local.a2;say(dirty?'クラウドにデータがありません。手動保存か「同期を再確認」を利用してください。':'クラウドにデータがありません。入力後に自動保存します。');return;}
+ if(!r.value){base=null;lastLocal=lh;dirty=false;if(local.entries.length||local.a1||local.a2){halted=true;say('クラウドにデータがありません。既存のローカルデータを保護するため自動保存を停止しました。',true);}else say('クラウドにデータがありません。入力後に自動保存します。');return;}
  if(!choose(id,r.value))return;
  base=rh;lastLocal=lh;dirty=lh!==rh;
  if(dirty){if(confirm('この端末とOneDriveの内容が異なります。OneDriveのデータをこの端末へ読み込みますか？\nキャンセルすると自動同期を停止します（データは削除しません）。')){apply(id,r.value);lastLocal=hash(snapshot(id));dirty=false;say('OneDriveから読み込みました。自動同期中');}else{halted=true;say('差分があるため停止しました。手動で内容を確認してください。',true);}}
@@ -322,11 +323,27 @@ async function tick(force=false){if(working||!account||halted&&!force)return;con
  if(dirty){if(base===null){say('クラウドに元データがないため、自動初回保存を行います');}await upload(id);}
  else{const r=await remote(id);const rh=r.value?hash(normalize(r.value)):null;if(r.etag!==etag||rh!==base){if(r.value&&choose(id,r.value)){apply(id,r.value);base=rh;etag=r.etag;lastLocal=hash(snapshot(id));say('他端末の更新を読み込みました');}else if(!r.value){halted=true;say('クラウドのデータが削除されました。停止しました',true);}}}
  }catch(e){console.error('自動同期',e);say((e.message||String(e))+'。必要なら「同期を再確認」を押してください。',true);halted=true;}finally{working=false;}}
-async function init(){if(location.href.split(/[?#]/)[0]!==origin)return;try{if(!window.msal)throw Error('認証ライブラリ未読込');auth=new msal.PublicClientApplication({auth:{clientId:cid,authority:'https://login.microsoftonline.com/common',redirectUri:origin},cache:{cacheLocation:'sessionStorage'}});await auth.initialize();await auth.handleRedirectPromise();account=auth.getAllAccounts()[0]||null;if(!account){say('ログイン待ち');return;}say('接続確認中');await tick();timer=setInterval(()=>{if(!document.hidden)tick();},15000);}catch(e){say('開始できません: '+e.message,true);}}
+async function init(){
+ if(location.href.split(/[?#]/)[0]!==origin)return;
+ // 認証処理は上の既存MSALインスタンスだけが実行する。二重のhandleRedirectPromiseを避ける。
+ say('ログイン状態を確認中');
+ let attempts=0;
+ const refresh=async()=>{
+  const session=window.expenseAuthSession?.();
+  if(!session?.auth){if(++attempts<30)setTimeout(refresh,500);else say('認証の初期化が完了しませんでした',true);return;}
+  auth=session.auth;
+  const next=session.account;
+  if(!next){account=null;context='';say('ログイン待ち');return;}
+  if(!account||account.homeAccountId!==next.homeAccountId){account=next;context='';halted=false;}
+  if(!working)await tick();
+ };
+ await refresh();
+ timer=setInterval(()=>{if(!document.hidden)refresh();},15000);
+}
 $('autoSyncRetry').addEventListener('click',()=>tick(true));
 $('mslogin').addEventListener('click',()=>{say('ログイン処理中');});
 $('mslogout').addEventListener('click',()=>{if(timer)clearInterval(timer);account=null;halted=true;say('ログアウト');});
-window.addEventListener('focus',()=>tick());document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
+window.addEventListener('focus',()=>{const v=window.expenseAuthSession?.();if(v?.account){auth=v.auth;account=v.account;tick();}});document.addEventListener('visibilitychange',()=>{if(!document.hidden){const v=window.expenseAuthSession?.();if(v?.account){auth=v.auth;account=v.account;tick();}}});
 init();
 })();
 </script></body></html>
