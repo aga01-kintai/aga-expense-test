@@ -1,0 +1,285 @@
+
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>アガ設計工業｜仮払経費精算</title><style>body{font-family:system-ui,sans-serif;background:#f2f5f9;color:#172b4d;margin:0}header{background:#123c70;color:white;padding:16px}main{max-width:900px;margin:auto;padding:14px}.card{background:white;border-radius:12px;padding:16px;margin:12px 0;box-shadow:0 2px 8px #0001}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}label{display:block;font-size:14px;font-weight:600}input,select,textarea,button{box-sizing:border-box;width:100%;padding:11px;margin-top:5px;border:1px solid #a9b9cc;border-radius:8px;font:inherit}button{background:#125ca4;color:white;border:0;cursor:pointer;font-weight:bold}.secondary{background:#e6eff8;color:#173e68}.danger{background:#a02d36}h2{font-size:19px}small{color:#57697c}.stat{font-size:22px;font-weight:700}table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid #dbe3ed;padding:8px;text-align:left} .scroll{overflow:auto} .actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{width:auto}#status{color:#125a36} @media(max-width:500px){.stat{font-size:19px}}</style></head><body><header><strong>株式会社アガ設計工業</strong><div>仮払金・経費精算アプリ（OneDrive連携試験版）</div></header><main><div class="card"><strong>ご注意：</strong>この試作版はブラウザー内保存に加え、手動のOneDrive保存・読込に対応します。自動同期・社員間共有には未対応です。OCRは試験機能です。領収書画像・PDFはこの端末内に保存されます（保存容量には制限があります）。指定Excel様式への出力は、様式ファイルを選択して実行できます。</div><section class="card" id="cloudPanel"><h2>Microsoftアカウント・OneDrive（試験版）</h2><p><small>会社・個人のMicrosoftアカウントでログインできます。OneDriveへの保存と読込はボタン操作です。異なる端末では「OneDriveから読込」を押してください。クラウドへの自動同期は行いません。</small></p><div class="actions"><button type="button" id="mslogin">Microsoftでログイン</button><button type="button" id="mslogout" class="secondary" disabled>ログアウト</button><button type="button" id="cloudLoad" class="secondary" disabled>OneDriveから読込</button><button type="button" id="cloudSave" disabled>OneDriveへ保存</button></div><p id="cloudAccount">未ログイン</p><p id="cloudStatus" aria-live="polite"></p><small>保存先：各アカウントのOneDriveのアプリ専用フォルダー内、精算月ごとのJSON。画像・PDFもJSON内に含みます。クラウド保存の上限は約3MBです。容量が多い場合はJSONバックアップを利用してください。共有PCではログアウトしてください。</small></section><section class="card"><h2>精算対象</h2><div class="grid"><label>氏名<input id="person" placeholder="氏名"></label><label>精算月<input type="month" id="month"></label><label>仮払金額（1回目）<input id="advance1" type="number" min="0" step="1" value="0"></label><label>仮払金額（2回目）<input id="advance2" type="number" min="0" step="1" value="0"></label></div><div class="grid"><div><small>積算金額（全シート共通）</small><div class="stat" id="total">¥0</div></div><div><small>請求返済＝仮払2回分－積算金額</small><div class="stat" id="balance">¥0</div></div><div><small>明細件数・必要シート数</small><div class="stat" id="count">0件 / 12シート</div></div></div></section><section class="card"><h2>領収書・レシート入力</h2><form id="entry"><div class="grid"><label>領収書の日付<input id="date" type="date" required></label><label>支払先<input id="payee" required></label><label>用途<select id="purpose"><option>宿泊費</option><option>飲食代</option><option>交通費</option><option>材料工具代</option><option>事務用品代</option><option>食事代</option><option>駐車代</option><option>通行料</option><option selected>燃料代</option><option>申請費</option><option>通信料</option><option>郵便代</option><option value="その他">その他（自由入力）</option></select></label><label id="otherbox" hidden>用途（自由入力）<input id="other"></label><label>現場名<input id="site"></label><label>領収書<select id="receipt"><option>有</option><option>無</option></select></label><label>税込金額（円）<input id="amount" type="number" min="0" step="1" required></label><label>領収書撮影・選択（画像・PDF）<input id="photo" type="file" accept="image/*,application/pdf,.pdf"></label></div><div class="card" style="background:#edf5fc;border:1px solid #c9ddec;box-shadow:none"><strong>領収書の無料OCR（試験版）</strong><p><small>JPEG・PNG、文字入りPDF、スキャンPDF（先頭ページ）に対応。ファイル選択後「OCRで読取」を押してください。初回は日本語認識データの読み込みに時間がかかります。認識処理はブラウザー内で行います。</small></p><div class="actions"><button type="button" id="ocrStart">OCRで読取</button><button type="button" id="ocrApply" class="secondary" disabled>候補を入力欄に反映</button></div><p id="ocrStatus" role="status" aria-live="polite"></p><label>読取文字（確認用）<textarea id="ocrText" rows="5" readonly placeholder="ここに認識した文字が表示されます"></textarea></label><p id="ocrCandidates"></p><small>税込合計が複数ある場合や発行元が不明な場合は、必ず手入力で訂正してください。OCRの結果だけで確定しません。</small></div><label>摘要<textarea id="memo" rows="2"></textarea></label><p><small>画像・PDFの保存と確認に対応しました。OCRボタンで日付・支払先・税込金額の候補を入力できます。誤読があるため必ず原本と照合して修正してください。</small></p><div class="actions"><button type="submit" id="save">明細を追加</button><button type="button" class="secondary" id="cancel" hidden>編集を中止</button></div></form></section><section class="card"><h2>明細一覧</h2><div class="scroll"><table><thead><tr><th>シート</th><th>日付</th><th>支払先</th><th>用途</th><th>現場名</th><th>領収書</th><th>税込金額</th><th>摘要</th><th>画像</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table></div></section><section class="card"><h2>保存・出力</h2><div class="actions"><div style="width:100%"><label>指定様式のExcelファイル（仮払精算書 1.xlsx）<input id="excelTemplate" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label><small>最初に指定様式を選択してください。経費データをこの端末内で転記し、12シートをまとめた.xlsxを作成します。元のファイルは変更しません。</small></div><button type="button" id="templateExcel">指定様式でExcel出力（.xlsx）</button><button type="button" class="secondary" id="excel">簡易Excel互換形式（.xml）</button><button class="secondary" id="backup">バックアップ（JSON）</button><button class="secondary" id="restore">バックアップを読み込む</button><input type="file" id="restorefile" accept="application/json,.json" hidden></div><p id="status" aria-live="polite"></p><small>Excel互換形式はExcelで開ける複数シート形式です。12シートを基本とし、241件目から13シート目を追加します。指定様式のxlsx出力は上の「指定様式でExcel出力」から実行してください。</small></section></main><div id="attachmentViewer" hidden role="dialog" aria-modal="true" aria-label="領収書表示" style="position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:1000;padding:12px;overflow:auto"><div style="max-width:900px;margin:auto;background:white;color:#172b4d;border-radius:12px;padding:14px"><h2>領収書・PDF確認</h2><div class="actions"><button type="button" id="attachmentDownload">ファイルをダウンロード</button><button type="button" id="attachmentClose" class="secondary">閉じる</button></div><p id="attachmentStatus" role="status" aria-live="polite"></p><div id="attachmentPages" style="max-height:70vh;overflow:auto;text-align:center"></div></div></div><script>
+(()=>{'use strict';const $=id=>document.getElementById(id),fmt=n=>'¥'+Number(n||0).toLocaleString('ja-JP');const cats=['宿泊費','飲食代','交通費','材料工具代','事務用品代','食事代','駐車代','通行料','燃料代','申請費','通信料','郵便代'];let edit=-1;const key=()=>`aga-expense:${$('person').value.trim()}:${$('month').value}`;let entries=[];const num=id=>Math.max(0,Math.floor(Number($(id).value)||0));function read(){try{let o=JSON.parse(localStorage.getItem(key())||'{}');entries=Array.isArray(o.entries)?o.entries:[];$('advance1').value=o.a1||0;$('advance2').value=o.a2||0}catch{entries=[]}render()}function persist(){try{localStorage.setItem(key(),JSON.stringify({entries,a1:num('advance1'),a2:num('advance2')}));render()}catch(e){alert('端末の保存容量が不足しています。画像を縮小するかバックアップしてください。')}}function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function render(){const total=entries.reduce((s,x)=>s+Number(x.amount||0),0);$('total').textContent=fmt(total);$('balance').textContent=fmt(num('advance1')+num('advance2')-total);$('count').textContent=`${entries.length}件 / ${Math.max(12,Math.ceil(entries.length/20))}シート`;$('rows').innerHTML=entries.map((x,i)=>`<tr><td>${Math.floor(i/20)+1}</td><td>${esc(x.date)}</td><td>${esc(x.payee)}</td><td>${esc(x.purpose)}</td><td>${esc(x.site)}</td><td>${esc(x.receipt)}</td><td>${fmt(x.amount)}</td><td>${esc(x.memo)}</td><td>${x.photoData?`<button class="secondary" data-photo="${i}">表示</button>`:"なし"}</td><td><button class="secondary" data-edit="${i}">編集</button><button class="danger" data-del="${i}">削除</button></td></tr>`).join('')||'<tr><td colspan="10">まだ明細がありません</td></tr>'}function reset(){edit=-1;$('entry').reset();$('save').textContent='明細を追加';$('cancel').hidden=true;$('otherbox').hidden=true;$('date').value=new Date().toLocaleDateString('sv-SE')}function dl(text,name,type){let url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}$('month').value=new Date().toLocaleDateString('sv-SE').slice(0,7);$('date').value=new Date().toLocaleDateString('sv-SE');$('person').value=localStorage.getItem('aga-person')||'';read();$('person').addEventListener('change',()=>{localStorage.setItem('aga-person',$('person').value.trim());read()});$('month').addEventListener('change',read);['advance1','advance2'].forEach(id=>$(id).addEventListener('change',persist));$('purpose').addEventListener('change',()=>{$('otherbox').hidden=$('purpose').value!=='その他'});$('entry').addEventListener('submit',async e=>{e.preventDefault();if(!$('person').value.trim()||!$('month').value){alert('氏名と精算月を入力してください');return}let purpose=$('purpose').value==='その他'?$('other').value.trim():$('purpose').value,amount=Number($('amount').value);if(!purpose||!Number.isSafeInteger(amount)||amount<0){alert('用途と金額を確認してください');return}let x={date:$('date').value,payee:$('payee').value.trim(),purpose,site:$('site').value.trim(),receipt:$('receipt').value,amount,memo:$('memo').value.trim(),hasPhoto:!!$('photo').files.length};const pic=$('photo').files[0];if(pic){if(pic.size>1200000){alert('画像・PDFは1.2MB以下のファイルを選択してください');return}if(!pic.type.startsWith('image/')&&pic.type!=='application/pdf'&&!pic.name.toLowerCase().endsWith('.pdf')){alert('画像またはPDFを選択してください');return}x.fileType=pic.type|| (pic.name.toLowerCase().endsWith('.pdf')?'application/pdf':'image/jpeg');x.photoData=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(pic)})}else if(edit>=0){x.photoData=entries[edit].photoData||null;x.fileType=entries[edit].fileType||'image/jpeg';x.hasPhoto=!!x.photoData}if(edit<0)entries.push(x);else entries[edit]=x;persist();reset();$('status').textContent='保存しました（このブラウザー内）'});$('cancel').onclick=reset;$('rows').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;let i=b.dataset.edit??b.dataset.del??b.dataset.photo;if(i===undefined)return;i=Number(i);if(b.dataset.photo!==undefined){window.expenseAttachmentViewer.open(entries[i]);return}if(b.dataset.del!==undefined){if(confirm('この明細を削除しますか？')){entries.splice(i,1);persist()}return}edit=i;let x=entries[i];for(let id of ['date','payee','site','receipt','amount','memo'])$(id).value=x[id]??'';if(cats.includes(x.purpose)){$('purpose').value=x.purpose;$('otherbox').hidden=true}else{$('purpose').value='その他';$('other').value=x.purpose;$('otherbox').hidden=false}$('save').textContent='変更を保存';$('cancel').hidden=false;$('entry').scrollIntoView({behavior:'smooth'})});$('backup').onclick=()=>dl(JSON.stringify({person:$('person').value,month:$('month').value,a1:num('advance1'),a2:num('advance2'),entries},null,2),'経費精算バックアップ.json','application/json');$('restore').onclick=()=>$('restorefile').click();$('restorefile').onchange=async e=>{try{let o=JSON.parse(await e.target.files[0].text());if(!Array.isArray(o.entries)||!o.month||!o.person)throw Error('形式が異なります');if(!confirm('読み込んだ内容で対象月のデータを上書きします。よろしいですか？'))return;$('person').value=o.person;$('month').value=o.month;$('advance1').value=o.a1||0;$('advance2').value=o.a2||0;entries=o.entries;persist();$('status').textContent='読み込みました'}catch(err){alert('読込エラー: '+err.message)}e.target.value=''};function xml(s){return esc(s).replace(/\r?\n/g,'&#10;')}function cell(v,number=false){return `<Cell><Data ss:Type="${number?'Number':'String'}">${number?Number(v||0):xml(v)}</Data></Cell>`} $('excel').onclick=()=>{if(!$('person').value.trim()){alert('氏名を入力してください');return}let total=entries.reduce((s,x)=>s+Number(x.amount||0),0),a1=num('advance1'),a2=num('advance2'),[y,m]=$('month').value.split('-').map(Number);let last=new Date(y,m,0).getDate(),count=Math.max(12,Math.ceil(entries.length/20));let sheets='';for(let i=0;i<count;i++){let subset=entries.slice(i*20,(i+1)*20),sum=subset.reduce((s,x)=>s+Number(x.amount),0),rows=[];rows.push([`仮 払 精 算 書　㈱アガ設計工業　${$('person').value}`]);rows.push(['仮払金額（1回目）','＋','仮払金額（2回目）','積算金額（全シート）','請求返済']);rows.push([a1,'＋',a2,total,a1+a2-total]);rows.push(['月 / 日','支払先','用途','現場名','領収書','税込金額','摘要']);for(let j=0;j<20;j++){let x=subset[j];rows.push(x?[x.date.slice(5).replace('-','/'),x.payee,x.purpose,x.site,x.receipt,x.amount,x.memo]:['','','','','','',''])}rows.push(['合計','','','','',sum]);rows.push([`${y}年`,`${m}月${last}日`,'氏名',$('person').value]);sheets+=`<Worksheet ss:Name="${i+1}"><Table>`+rows.map((r,k)=>'<Row>'+r.map((v,j)=>cell(v,(k===2&&[0,2,3,4].includes(j))||(k>=4&&k<24&&j===5&&v!=='')||(k===24&&j===5))).join('')+'</Row>').join('')+'</Table></Worksheet>'}let out=`<?xml version="1.0" encoding="UTF-8"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">${sheets}</Workbook>`;dl(out,`仮払精算書_${$('person').value}_${$('month').value}.xml`,'application/vnd.ms-excel');$('status').textContent='Excel互換ファイルを出力しました'};})();
+</script><script src="https://alcdn.msauth.net/browser/2.35.0/js/msal-browser.min.js"></script>
+<script>
+(() => {
+'use strict';
+const clientId='35a0282c-530d-4a91-b72e-f61bbf7941cb';
+const expectedOrigin='https://aga01-kintai.github.io';
+const expectedPath='/aga-expense-app/';
+const $=id=>document.getElementById(id);
+let auth=null, account=null, busy=false;
+const status=(msg,err=false)=>{ $('cloudStatus').textContent=msg; $('cloudStatus').style.color=err?'#a02d36':'#125a36'; };
+const controls=()=>{ $('mslogin').disabled=busy; $('mslogout').disabled=busy||!account; $('cloudLoad').disabled=busy||!account; $('cloudSave').disabled=busy||!account; $('cloudAccount').textContent=account?'ログイン中: '+account.username:'未ログイン'; };
+const getMonth=()=>$('month').value;
+const encodedPath=()=>'/me/drive/special/approot:/expense-'+encodeURIComponent(getMonth())+'.json';
+const graphBase='https://graph.microsoft.com/v1.0';
+async function token(){
+  if(!account) throw Error('ログインしてください');
+  try {
+    const result = await auth.acquireTokenSilent({
+      account,
+      scopes:['Files.ReadWrite']
+    });
+    return result.accessToken;
+  } catch(e) {
+    await auth.acquireTokenRedirect({
+      account,
+      scopes:['Files.ReadWrite']
+    });
+    throw Error('認証画面に移動します。戻った後、もう一度保存・読込を押してください。');
+  }
+}
+async function callGraph(method,body){const t=await token();const headers={Authorization:'Bearer '+t};if(body!==undefined)headers['Content-Type']='application/json; charset=utf-8';const url=graphBase+encodedPath()+(method==='PUT'?':/content':'');const r=await fetch(url,{method,headers,body});if(!r.ok){const detail=await r.text();const ex=Error('OneDrive '+r.status+' '+detail.slice(0,240));ex.status=r.status;throw ex;}return r;}
+async function doBusy(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){console.error(e);status(e.message||String(e),true);}finally{busy=false;controls();}}
+async function initialize(){if(location.origin!==expectedOrigin||location.pathname!==expectedPath){status('ログインはGitHub Pages公開URLで利用してください。現在はローカル入力のみ利用できます。',true);$('mslogin').disabled=true;return;}
+if(!window.msal){status('Microsoft認証ライブラリを読み込めません。インターネット接続を確認してください。',true);$('mslogin').disabled=true;return;}
+auth=new msal.PublicClientApplication({auth:{clientId,authority:'https://login.microsoftonline.com/common',redirectUri:expectedOrigin+expectedPath},cache:{cacheLocation:'sessionStorage'}});
+await auth.initialize();await auth.handleRedirectPromise();account=auth.getAllAccounts()[0]||null;controls();status(account?'ログイン済みです。読込または保存を選択してください。':'Microsoftでログインしてください。');}
+$('mslogin').onclick=()=>doBusy(async()=>{if(!auth)throw Error('認証の初期化が完了していません');await auth.loginRedirect({scopes:['User.Read','Files.ReadWrite'],prompt:'select_account'});});
+$('mslogout').onclick=()=>doBusy(async()=>{await auth.logoutPopup({account,postLogoutRedirectUri:expectedOrigin+expectedPath});account=null;status('ログアウトしました。共有PCの場合はブラウザーのローカルデータにもご注意ください。');});
+$('cloudSave').onclick=()=>doBusy(async()=>{
+if(!getMonth()||!$('person').value.trim())throw Error('氏名と精算月を入力してください');
+if(!confirm('現在画面に表示中の'+getMonth()+'のデータで、OneDriveの同月データを上書きします。別端末で更新している場合は先に読込してください。続けますか？'))return;
+const data=JSON.parse(localStorage.getItem('aga-expense:'+$('person').value.trim()+':'+getMonth())||'{}');
+const payload={version:1,person:$('person').value.trim(),month:getMonth(),a1:Number($('advance1').value)||0,a2:Number($('advance2').value)||0,entries:data.entries||[],savedAt:new Date().toISOString()};
+const text=JSON.stringify(payload);if(new Blob([text]).size>3*1024*1024)throw Error('データが3MBを超えています。JSONバックアップを保存し、領収書ファイルを整理してください。');
+await callGraph('PUT',text);status('OneDriveへ保存しました: '+getMonth()+' ('+payload.entries.length+'件)');
+});
+$('cloudLoad').onclick=()=>doBusy(async()=>{
+if(!getMonth())throw Error('精算月を選択してください');const month=getMonth();
+let r;try{r=await callGraph('GET');}catch(e){if(e.status===404){status('OneDriveに'+month+'の保存データはありません。');return;}throw e;}
+const meta=await r.json();if(!meta['@microsoft.graph.downloadUrl'])throw Error('ダウンロードURLを取得できません');const download=await fetch(meta['@microsoft.graph.downloadUrl']);if(!download.ok)throw Error('データ取得失敗 '+download.status);const obj=await download.json();if(!obj||!Array.isArray(obj.entries)||obj.month!==month||typeof obj.person!=='string')throw Error('保存データの形式が正しくありません');
+if(!confirm('OneDriveの'+month+'（'+obj.person+'・'+obj.entries.length+'件）を読み込みます。現在の画面の同月データは上書きされます。よろしいですか？'))return;
+$('person').value=obj.person;$('advance1').value=obj.a1||0;$('advance2').value=obj.a2||0;
+localStorage.setItem('aga-person',obj.person);
+localStorage.setItem('aga-expense:'+obj.person+':'+month,JSON.stringify({entries:obj.entries,a1:obj.a1||0,a2:obj.a2||0}));
+$('month').dispatchEvent(new Event('change'));status('OneDriveから読み込みました: '+month+' ('+obj.entries.length+'件)');
+});
+controls();initialize().catch(e=>status('認証初期化エラー: '+e.message,true));
+})();
+</script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const setStatus = (text, bad=false) => { $('ocrStatus').textContent=text; $('ocrStatus').style.color=bad?'#a02d36':'#125a36'; };
+let suggestion=null, working=false, workerPromise=null;
+function norm(s){return String(s||'').normalize('NFKC').replace(/\r/g,'').replace(/[ \t\u3000]+/g,' ').trim();}
+  function parseReceipt(raw){
+    const lines=norm(raw).split('\n').map(x=>x.trim()).filter(Boolean);
+    const flat=lines.join(' ');
+    const validDate=(str)=>{const m=str.match(/(20\d{2})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/);if(!m)return '';const y=+m[1],mo=+m[2],d=+m[3],dt=new Date(y,mo-1,d);return dt.getFullYear()===y&&dt.getMonth()===mo-1&&dt.getDate()===d?`${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`:'';};
+    let date='';
+    for(const label of ['請求書発行日','領収日','発行日','取引日','利用日','購入日','注文日']){
+      const idx=lines.findIndex(x=>x.startsWith(label));if(idx<0)continue;
+      date=validDate(lines.slice(idx,idx+3).join(' '));if(date)break;
+    }
+    if(!date){for(const line of lines){date=validDate(line);if(date)break;}}
+    const invalidIssuer=/^(適格請求書|適格簡易請求書|請求書|領収書|領収証|レシート|購入明細|注文情報|発行者|購入者|配送先|税率|小計|合計|価格|税抜|税込|税額|登録番号|電話|TEL|住所|日本|JP|[0-9]|\d+ of \d+)/i;
+    const cleanIssuer=x=>x.replace(/^(発行者|販売者|店舗名|店名|発行元|販売元)\s*[:：]?\s*/,'').trim();
+    let payee='';
+    for(let i=0;i<lines.length;i++){
+      if(!/^(発行者|販売者|店舗名|店名|発行元|販売元)(?:\s|[:：]|$)/.test(lines[i]))continue;
+      const inline=cleanIssuer(lines[i]);
+      const candidate=inline||cleanIssuer(lines[i+1]||'');
+      if(candidate&&!invalidIssuer.test(candidate)&&candidate.length<=80){payee=candidate;break;}
+    }
+    if(!payee){payee=lines.find(x=>!invalidIssuer.test(x)&&/(株式会社|合同会社|有限会社|㈱|（株）|商店|ホテル|ストア|薬局)/.test(x)&&x.length<80)||'';}
+    const yenValues=x=>[...x.matchAll(/[¥￥]\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,8})\s*(?:円)?/g)].map(m=>+m[1].replace(/,/g,''));
+    let amount=null;
+    const top=lines.findIndex(x=>x==='購入明細');
+    const summary=lines.slice(0,top>=0?top:lines.length);
+    const totalLabels=/^(合計|総合計|税込合計|お支払金額|ご請求金額|領収金額|決済金額|TOTAL)(?:\s|[:：]|$)/i;
+    const candidates=[];
+    for(let i=0;i<summary.length;i++){
+      const line=summary[i];if(!totalLabels.test(line))continue;
+      const values=yenValues(line);
+      if(values.length){candidates.push({value:values[values.length-1],score:values.length===1?110:90});continue;}
+      const next=summary.slice(i+1,i+5);
+      const vals=next.flatMap(yenValues);
+      if(vals.length)candidates.push({value:vals[vals.length-1],score:next.length&&next[0].includes('¥')?105:85});
+    }
+    candidates.sort((x,y)=>y.score-x.score||y.value-x.value);
+    if(candidates.length)amount=candidates[0].value;
+    if(amount===null){
+      for(let i=0;i<lines.length;i++){
+        if(!/(税込合計|お支払金額|ご請求金額|総合計)/.test(lines[i]))continue;
+        const vals=lines.slice(i,i+4).flatMap(yenValues);if(vals.length){amount=vals[vals.length-1];break;}
+      }
+    }
+    const product=lines.join(' ');
+    let purpose='';
+    if(/USB|ケーブル|プリンター|マウス|キーボード|文具|コピー用紙|事務用品/i.test(product))purpose='事務用品代';
+    else if(/ガソリン|軽油|給油|燃料|ENEOS|出光/i.test(product))purpose='燃料代';
+    else if(/駐車|パーキング/i.test(product))purpose='駐車代';
+    else if(/ホテル|宿泊|旅館/i.test(product))purpose='宿泊費';
+    else if(/高速道路|通行料|ETC/i.test(product))purpose='通行料';
+    else if(/工具|ボルト|ナット|電線|材料/i.test(product))purpose='材料工具代';
+    return {date,payee,amount,purpose,lines};
+  }
+async function ocrImage(input){
+ if(!window.Tesseract)throw Error('OCRライブラリを読み込めません。通信状況を確認してください。');
+ if(!workerPromise)workerPromise=window.Tesseract.createWorker(['jpn','eng'],1,{logger:m=>{if(m.status==='recognizing text')setStatus('文字を認識中 '+Math.round((m.progress||0)*100)+'%');}}).catch(e=>{workerPromise=null;throw e;});
+ const w=await workerPromise;const r=await w.recognize(input);return r.data.text||'';
+}
+async function pdfTextOrImage(file){
+ if(!window.pdfjsLib)throw Error('PDF.jsを読み込めません。通信状況を確認してください。');
+ const pdfjs=window.pdfjsLib;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+ const pdf=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+ const page=await pdf.getPage(1);const content=await page.getTextContent();const text=content.items.map(i=>i.str||'').join('\n');
+ if(text.replace(/\s/g,'').length>=15)return text;
+ setStatus('スキャンPDFのため、先頭ページを画像認識しています');
+ const viewport=page.getViewport({scale:2});const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+ await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+ return await ocrImage(canvas);
+}
+$('photo').addEventListener('change',()=>{suggestion=null;$('ocrApply').disabled=true;$('ocrText').value='';$('ocrCandidates').textContent='';setStatus('ファイルを選択しました。OCRで読取を押してください。');});
+$('ocrStart').addEventListener('click',async()=>{
+ if(working)return;const file=$('photo').files[0];if(!file){setStatus('先に画像またはPDFを選択してください。',true);return;}
+ if(file.size>1200000){setStatus('現在の添付保存上限は1.2MBです。小さくしてから選択してください。',true);return;}
+ working=true;$('ocrStart').disabled=true;$('ocrApply').disabled=true;setStatus('読取準備中（初回は少し時間がかかります）');
+ try{
+ const isPdf=file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf');
+ const text=isPdf?await pdfTextOrImage(file):await ocrImage(file);
+ $('ocrText').value=text; suggestion=parseReceipt(text);
+ const a=suggestion; $('ocrCandidates').textContent='候補：日付 '+(a.date||'不明')+' / 支払先 '+(a.payee||'不明')+' / 税込金額 '+(a.amount===null?'不明':a.amount.toLocaleString('ja-JP')+'円')+' / 用途候補 '+(a.purpose||'未判定');
+ $('ocrApply').disabled=!(a.date||a.payee||a.amount!==null);
+ setStatus('読取が完了しました。候補を確認し、必要なら「候補を入力欄に反映」を押してください。');
+ }catch(e){console.error(e);setStatus('OCRエラー：'+(e.message||String(e))+'。手入力で登録できます。',true);}finally{working=false;$('ocrStart').disabled=false;}
+});
+$('ocrApply').addEventListener('click',()=>{
+ if(!suggestion)return;const a=suggestion;
+ if(!confirm('OCR候補を日付・支払先・税込金額の入力欄へ反映します。既存の入力は上書きされます。よろしいですか？'))return;
+ if(a.date)$('date').value=a.date;if(a.payee)$('payee').value=a.payee;if(a.amount!==null)$('amount').value=a.amount;if(a.purpose)$('purpose').value=a.purpose;
+ $('receipt').value='有';setStatus('候補を反映しました。領収書と照合し、必要な箇所を修正してから「明細を追加」を押してください。');
+});
+})();
+</script><script>
+(() => {
+'use strict';
+const $=id=>document.getElementById(id);
+const box=$('attachmentViewer'), pages=$('attachmentPages'), status=$('attachmentStatus');
+let current=null, downloadUrl=null, generation=0;
+function toBlob(data){
+ const pos=data.indexOf(',');if(pos<0)throw Error('添付データの形式が不正です');
+ const meta=data.slice(0,pos), payload=data.slice(pos+1), mime=(meta.match(/^data:([^;,]+)/)||[])[1]||'application/octet-stream';
+ if(!/;base64/i.test(meta))throw Error('添付データの形式が不正です');
+ const bytes=atob(payload);const arr=new Uint8Array(bytes.length);
+ for(let i=0;i<bytes.length;i++)arr[i]=bytes.charCodeAt(i);
+ return new Blob([arr],{type:mime});
+}
+function close(){generation++;box.hidden=true;pages.replaceChildren();status.textContent='';current=null;if(downloadUrl){URL.revokeObjectURL(downloadUrl);downloadUrl=null;}}
+async function open(entry){
+ close();if(!entry?.photoData){alert('この明細には添付ファイルがありません');return;}
+ current=entry;const thisRun=++generation;box.hidden=false;status.textContent='添付ファイルを準備しています';
+ try{
+ const blob=toBlob(entry.photoData), isPdf=entry.fileType==='application/pdf'||blob.type==='application/pdf';
+ downloadUrl=URL.createObjectURL(blob);
+ if(!isPdf){const img=document.createElement('img');img.src=downloadUrl;img.alt='領収書画像';img.style.maxWidth='100%';pages.appendChild(img);status.textContent='画像を表示しました';return;}
+ if(!window.pdfjsLib){status.textContent='PDF表示ライブラリを読み込めません。上のダウンロードボタンをご利用ください。';return;}
+ const pdfjs=window.pdfjsLib;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+ const pdf=await pdfjs.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;
+ if(thisRun!==generation)return;
+ status.textContent=`PDF ${pdf.numPages}ページを表示しています`;
+ for(let n=1;n<=Math.min(pdf.numPages,12);n++){
+   const page=await pdf.getPage(n);if(thisRun!==generation)return;
+   const view=page.getViewport({scale:1});const maxW=Math.min(780,Math.max(280,pages.clientWidth-20));const viewport=page.getViewport({scale:Math.min(1.8,maxW/view.width)});
+   const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+   canvas.style.maxWidth='100%';canvas.style.display='block';canvas.style.margin='12px auto';
+   await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;if(thisRun!==generation)return;pages.appendChild(canvas);
+ }
+ if(pdf.numPages>12)status.textContent='先頭12ページを表示しています。全ページはダウンロードして確認してください。';
+ }catch(e){console.error(e);status.textContent='表示に失敗しました。上のダウンロードボタンから保存してください。';}
+}
+$('attachmentClose').addEventListener('click',close);
+$('attachmentDownload').addEventListener('click',()=>{
+ if(!current||!downloadUrl)return;
+ const isPdf=current.fileType==='application/pdf'||current.photoData.startsWith('data:application/pdf');
+ const ext=isPdf?'pdf':current.fileType==='image/png'?'png':'jpg';
+ const a=document.createElement('a');a.href=downloadUrl;a.download='領収書_'+(current.date||'添付')+'.'+ext;
+ document.body.appendChild(a);a.click();a.remove();status.textContent='ダウンロードを開始しました。端末のダウンロード一覧をご確認ください。';
+});
+box.addEventListener('click',e=>{if(e.target===box)close()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden)close()});
+window.expenseAttachmentViewer={open,close};
+})();
+</script><script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script>
+(() => {
+'use strict';
+const $=id=>document.getElementById(id);
+const report=msg=>{$('status').textContent=msg;};
+function copySheet(wb,src,name){
+ const dst=wb.addWorksheet(name,{pageSetup:JSON.parse(JSON.stringify(src.pageSetup||{})),views:JSON.parse(JSON.stringify(src.views||[]))});
+ src.columns.forEach((col,i)=>{if(col)dst.getColumn(i+1).width=col.width;});
+ src.eachRow({includeEmpty:true},(row,n)=>{
+  const out=dst.getRow(n);out.height=row.height;
+  row.eachCell({includeEmpty:true},(cell,i)=>{
+   const c=out.getCell(i);if(cell.type!==1)c.value=cell.value;
+   c.style=JSON.parse(JSON.stringify(cell.style||{}));
+  });
+ });
+ const merges=Object.keys(src._merges||{});for(const m of merges){dst.mergeCells(m);}
+ dst.properties=JSON.parse(JSON.stringify(src.properties||{}));
+ return dst;
+}
+function writeNumber(sheet,addr,value){const c=sheet.getCell(addr);c.value=value;c.numFmt='#,##0;[Red]-#,##0';}
+
+$('templateExcel').addEventListener('click',async()=>{
+ const button=$('templateExcel'), file=$('excelTemplate').files[0];
+ if(!file){alert('先に「仮払精算書 1.xlsx」を選択してください。');return;}
+ if(!window.ExcelJS||!window.JSZip){report('Excel出力ライブラリを読み込めません。インターネット接続を確認してください。');return;}
+ const person=$('person').value.trim(),month=$('month').value;
+ if(!person||!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)){alert('氏名と精算月を入力してください。');return;}
+ const key='aga-expense:'+person+':'+month;
+ let saved;try{saved=JSON.parse(localStorage.getItem(key)||'{}');}catch{saved={};}
+ const entries=Array.isArray(saved.entries)?saved.entries:[];
+ if(!confirm(month+' / '+person+' の明細 '+entries.length+' 件を指定Excel様式へ転記します。よろしいですか？'))return;
+ button.disabled=true;report('指定Excel様式を読み込んでいます…');
+ try{
+  const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());
+  for(let i=1;i<=12;i++)if(!wb.getWorksheet(String(i)))throw Error('指定様式のシート「'+i+'」がありません。正しいファイルを選択してください。');
+  const count=Math.max(12,Math.ceil(entries.length/20));
+  const base=wb.getWorksheet('12');
+  for(let i=13;i<=count;i++)copySheet(wb,base,String(i));
+  const a1=Math.max(0,Number(saved.a1)||0),a2=Math.max(0,Number(saved.a2)||0);
+  const total=entries.reduce((n,x)=>n+(Number(x.amount)||0),0);
+  const [year,m]=month.split('-').map(Number),last=new Date(year,m,0).getDate();
+  for(let i=1;i<=count;i++){
+   const sh=wb.getWorksheet(String(i)),start=(i-1)*20;
+   for(let j=0;j<20;j++){
+    const row=8+j,x=entries[start+j];
+    for(const col of ['A','B','E','F','G','H','J'])sh.getCell(col+row).value=null;
+    if(!x)continue;
+    const date=String(x.date||'');
+    sh.getCell('A'+row).value=/^\d{4}-\d{2}-\d{2}$/.test(date)?date.slice(5).replace('-','/'):(date||'');
+    sh.getCell('B'+row).value=String(x.payee||'');
+    sh.getCell('E'+row).value=String(x.purpose||'');
+    sh.getCell('F'+row).value=String(x.site||'');
+    sh.getCell('G'+row).value='有';
+    writeNumber(sh,'H'+row,Number(x.amount)||0);
+    sh.getCell('J'+row).value=String(x.memo||'');
+   }
+   const sum=entries.slice(start,start+20).reduce((n,x)=>n+(Number(x.amount)||0),0);
+   sh.getCell('H28').value={formula:'SUM(H8:H27)',result:sum};
+   sh.getCell('H28').numFmt='#,##0;[Red]-#,##0';
+   writeNumber(sh,'A6',a1);writeNumber(sh,'D6',a2);
+   writeNumber(sh,'E6',total);writeNumber(sh,'G6',a1+a2-total);
+   sh.getCell('C6').value='＋';
+   sh.getCell('A29').value=year+'年';sh.getCell('A30').value=m+'月'+last+'日';
+   sh.getCell('G31').value=person;
+  }
+  report('Excelファイルを作成しています…');
+  const bytes=await wb.xlsx.writeBuffer();const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  const a=document.createElement('a');a.href=url;a.download='仮払精算書_'+person.replace(/[\\/:*?"<>|]/g,'_')+'_'+month+'.xlsx';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  report('指定様式のExcelを出力しました（'+count+'シート、'+entries.length+'件、積算 '+total.toLocaleString('ja-JP')+'円）。ダウンロードした.xlsxをExcelで確認してください。');
+ }catch(e){console.error(e);report('Excel出力エラー：'+(e.message||String(e)));}
+ finally{button.disabled=false;}
+});
+})();
+</script></body></html>
