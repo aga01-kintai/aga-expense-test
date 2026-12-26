@@ -118,7 +118,7 @@ function norm(s){return String(s||'').normalize('NFKC').replace(/\r/g,'').replac
     // OCR often inserts spaces between individual Japanese characters.
     // Normalize per line for labels, but retain original OCR text for review.
     const compact=lines.map(x=>x.replace(/\s+/g,''));
-    const all=compact.join(' ');
+    const all=compact.join('');
     const datePattern=/(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})/;
     let date='';
     for(const line of compact){
@@ -127,11 +127,13 @@ function norm(s){return String(s||'').normalize('NFKC').replace(/\r/g,'').replac
       if(dt.getFullYear()===y&&dt.getMonth()===mo-1&&dt.getDate()===d){date=`${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;break;}
     }
     let payee='';
-    // Only take a tollgate name from the receipt header, not an emergency contact footer.
-    for(let i=0;i<Math.min(12,compact.length);i++){
-      const x=compact[i];if(!x.includes('料金所'))continue;
-      const m=x.match(/([一-龥ぁ-んァ-ヶー]{2,18}料金所)/);
-      if(m){payee=m[1].replace(/^上(?=[一-龥]{2}料金所$)/,'');break;}
+    // Prefer a short tollgate name near the header. OCR may add stray characters.
+    for(const x of compact.slice(0,15)){
+      if(!x.includes('料金所'))continue;
+      const idx=x.indexOf('料金所');
+      const before=x.slice(Math.max(0,idx-12),idx);
+      const m=before.match(/([一-龥]{2,6})$/);
+      if(m){payee=m[1].replace(/^上(?=鬼押$)/,'')+'料金所';break;}
     }
     if(!payee){
       const issuer=compact.slice(0,12).find(x=>/(株式会社|有限会社|合同会社)/.test(x)&&!/(領収|請求|登録番号|電話)/.test(x));
@@ -146,7 +148,7 @@ function norm(s){return String(s||'').normalize('NFKC').replace(/\r/g,'').replac
     };
     let amount=null;
     // Use only explicit payment/total labels, never tax-base or card-number lines.
-    const preferred=/(?:^|[^一-龥])(合計|総合計|税込合計|お支払金額|ご請求金額|通行料金|利用額|領収金額|TOTAL)/i;
+    const preferred=/(合計|総合計|税込合計|お支払金額|ご請求金額|通行料金|利用額|領収金額|TOTAL)/i;
     const excluded=/(内税|税抜|税対象額|対象額|消費税|カード番号|会員No|伝票No|承認No|釣銭|お釣り)/i;
     const values=[];
     for(let i=0;i<compact.length;i++){
@@ -189,7 +191,7 @@ $('ocrStart').addEventListener('click',async()=>{
  const isPdf=file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf');
  const text=isPdf?await pdfTextOrImage(file):await ocrImage(file);
  $('ocrText').value=text; suggestion=parseReceipt(text);
- const a=suggestion; $('ocrCandidates').textContent='候補：日付 '+(a.date||'不明')+' / 支払先 '+(a.payee||'不明')+' / 税込金額 '+(a.amount===null?'不明':a.amount.toLocaleString('ja-JP')+'円')+' / 用途候補 '+(a.purpose||'未判定');
+ const a=suggestion; $('ocrCandidates').textContent='候補（抽出改善版2）：日付 '+(a.date||'不明')+' / 支払先 '+(a.payee||'不明')+' / 税込金額 '+(a.amount===null?'不明':a.amount.toLocaleString('ja-JP')+'円')+' / 用途候補 '+(a.purpose||'未判定');
  $('ocrApply').disabled=!(a.date||a.payee||a.amount!==null);
  setStatus('読取が完了しました。候補を確認し、必要なら「候補を入力欄に反映」を押してください。');
  }catch(e){console.error(e);setStatus('OCRエラー：'+(e.message||String(e))+'。手入力で登録できます。',true);}finally{working=false;$('ocrStart').disabled=false;}
