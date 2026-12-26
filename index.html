@@ -115,56 +115,53 @@ let suggestion=null, working=false, workerPromise=null;
 function norm(s){return String(s||'').normalize('NFKC').replace(/\r/g,'').replace(/[ \t\u3000]+/g,' ').trim();}
   function parseReceipt(raw){
     const lines=norm(raw).split('\n').map(x=>x.trim()).filter(Boolean);
-    const flat=lines.join(' ');
-    const validDate=(str)=>{const m=str.match(/(20\d{2})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/);if(!m)return '';const y=+m[1],mo=+m[2],d=+m[3],dt=new Date(y,mo-1,d);return dt.getFullYear()===y&&dt.getMonth()===mo-1&&dt.getDate()===d?`${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`:'';};
+    // OCR often inserts spaces between individual Japanese characters.
+    // Normalize per line for labels, but retain original OCR text for review.
+    const compact=lines.map(x=>x.replace(/\s+/g,''));
+    const all=compact.join(' ');
+    const datePattern=/(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})/;
     let date='';
-    for(const label of ['請求書発行日','領収日','発行日','取引日','利用日','購入日','注文日']){
-      const idx=lines.findIndex(x=>x.startsWith(label));if(idx<0)continue;
-      date=validDate(lines.slice(idx,idx+3).join(' '));if(date)break;
+    for(const line of compact){
+      const m=line.match(datePattern);if(!m)continue;
+      const y=+m[1],mo=+m[2],d=+m[3],dt=new Date(y,mo-1,d);
+      if(dt.getFullYear()===y&&dt.getMonth()===mo-1&&dt.getDate()===d){date=`${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;break;}
     }
-    if(!date){for(const line of lines){date=validDate(line);if(date)break;}}
-    const invalidIssuer=/^(適格請求書|適格簡易請求書|請求書|領収書|領収証|レシート|購入明細|注文情報|発行者|購入者|配送先|税率|小計|合計|価格|税抜|税込|税額|登録番号|電話|TEL|住所|日本|JP|[0-9]|\d+ of \d+)/i;
-    const cleanIssuer=x=>x.replace(/^(発行者|販売者|店舗名|店名|発行元|販売元)\s*[:：]?\s*/,'').trim();
     let payee='';
-    for(let i=0;i<lines.length;i++){
-      if(!/^(発行者|販売者|店舗名|店名|発行元|販売元)(?:\s|[:：]|$)/.test(lines[i]))continue;
-      const inline=cleanIssuer(lines[i]);
-      const candidate=inline||cleanIssuer(lines[i+1]||'');
-      if(candidate&&!invalidIssuer.test(candidate)&&candidate.length<=80){payee=candidate;break;}
+    // Only take a tollgate name from the receipt header, not an emergency contact footer.
+    for(let i=0;i<Math.min(12,compact.length);i++){
+      const x=compact[i];if(!x.includes('料金所'))continue;
+      const m=x.match(/([一-龥ぁ-んァ-ヶー]{2,18}料金所)/);
+      if(m){payee=m[1].replace(/^上(?=[一-龥]{2}料金所$)/,'');break;}
     }
-    if(!payee){payee=lines.find(x=>!invalidIssuer.test(x)&&/(株式会社|合同会社|有限会社|㈱|（株）|商店|ホテル|ストア|薬局)/.test(x)&&x.length<80)||'';}
-    const gate=lines.find(x=>/料金所/.test(x)&&x.length<55&&!/電話|連絡先/.test(x));
-    if(gate){const match=gate.match(/([一-龥ぁ-んァ-ヶーA-Za-z0-9 ]{2,35}料金所)/);if(match)payee=match[1].trim();}
-    const money=line=>{
-      const values=[];
-      for(const m of line.matchAll(/(?:[¥￥]\s*)?(\d{1,3}(?:,\d{3})+|\d{1,8})\s*円|[¥￥]\s*(\d{1,3}(?:,\d{3})+|\d{1,8})/g)){
-        const n=Number((m[1]||m[2]).replace(/,/g,''));if(n>0)values.push(n);
+    if(!payee){
+      const issuer=compact.slice(0,12).find(x=>/(株式会社|有限会社|合同会社)/.test(x)&&!/(領収|請求|登録番号|電話)/.test(x));
+      if(issuer)payee=(issuer.match(/(?:株式会社|有限会社|合同会社)[一-龥ぁ-んァ-ヶー]{2,25}/)||[])[0]||'';
+    }
+    const money=x=>{
+      const found=[];
+      for(const m of x.matchAll(/(?:[¥￥])?(\d{1,3}(?:,\d{3})+|\d{1,7})円|[¥￥](\d{1,3}(?:,\d{3})+|\d{1,7})(?!\d)/g)){
+        const v=Number((m[1]||m[2]).replace(/,/g,''));if(v>0)found.push(v);
       }
-      return values;
+      return found;
     };
     let amount=null;
-    const totals=/(合\s*計|総合計|税込合計|お支払|ご請求|領収金額|決済金額|TOTAL)/i;
-    const skip=/(小計|税抜|消費税|税額|内税|外税|釣銭|お釣り|カード番号)/;
-    const found=[];
-    for(let i=0;i<lines.length;i++){
-      if(!totals.test(lines[i])||skip.test(lines[i]))continue;
-      const here=money(lines[i]);
-      if(here.length===1){found.push(here[0]);continue;}
-      if(here.length>1)continue;
-      const next=lines[i+1]||'';
-      if(!skip.test(next)&&!totals.test(next)){
-        const vals=money(next);if(vals.length===1)found.push(vals[0]);
-      }
+    // Use only explicit payment/total labels, never tax-base or card-number lines.
+    const preferred=/(?:^|[^一-龥])(合計|総合計|税込合計|お支払金額|ご請求金額|通行料金|利用額|領収金額|TOTAL)/i;
+    const excluded=/(内税|税抜|税対象額|対象額|消費税|カード番号|会員No|伝票No|承認No|釣銭|お釣り)/i;
+    const values=[];
+    for(let i=0;i<compact.length;i++){
+      const x=compact[i];if(!preferred.test(x)||excluded.test(x))continue;
+      let nums=money(x);
+      if(nums.length===0&&i+1<compact.length&&!excluded.test(compact[i+1]))nums=money(compact[i+1]);
+      if(nums.length===1)values.push(nums[0]);
     }
-    if(found.length&&found.every(n=>n===found[0]))amount=found[0];
-    const product=lines.join(' ');
-    let purpose='';
-    if(/USB|ケーブル|プリンター|マウス|キーボード|文具|コピー用紙|事務用品/i.test(product))purpose='事務用品代';
-    else if(/ガソリン|軽油|給油|燃料|ENEOS|出光/i.test(product))purpose='燃料代';
-    else if(/駐車|パーキング/i.test(product))purpose='駐車代';
-    else if(/ホテル|宿泊|旅館/i.test(product))purpose='宿泊費';
-    else if(/高速道路|有料道路|料金所|通行料|ETC/i.test(product))purpose='通行料';
-    else if(/工具|ボルト|ナット|電線|材料/i.test(product))purpose='材料工具代';
+    if(values.length&&values.every(v=>v===values[0]))amount=values[0];
+    const purpose=/(有料道路|高速道路|料金所|通行料金|通行料|ETC)/i.test(all)?'通行料':
+      /(ガソリン|軽油|給油|燃料|ENEOS|出光)/i.test(all)?'燃料代':
+      /(駐車|パーキング)/i.test(all)?'駐車代':
+      /(ホテル|宿泊|旅館)/i.test(all)?'宿泊費':
+      /(工具|ボルト|ナット|電線|材料)/i.test(all)?'材料工具代':
+      /(文具|コピー用紙|事務用品)/i.test(all)?'事務用品代':'';
     return {date,payee,amount,purpose,lines};
   }
 async function ocrImage(input){
