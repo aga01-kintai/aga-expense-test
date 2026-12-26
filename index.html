@@ -305,6 +305,31 @@ async function remote(id){const r=await request(graphPath(id));if(r.status===404
 function normalize(o){return {version:1,person:o.person,month:o.month,a1:Number(o.a1)||0,a2:Number(o.a2)||0,entries:o.entries||[]};}
 function apply(id,o){localStorage.setItem(id.key,JSON.stringify({entries:o.entries,a1:o.a1||0,a2:o.a2||0}));$('person').value=o.person;localStorage.setItem('aga-person',o.person);$('advance1').value=o.a1||0;$('advance2').value=o.a2||0;$('month').dispatchEvent(new Event('change'));}
 function choose(id,o){if(o.person!==id.person){say('同じ月に別の氏名のデータがあります。自動上書きを停止しました。',true);halted=true;return false;}return true;}
+  // Three-way append-only merge. Never guess whether an edit or deletion is safe.
+  function appendOnlyMerge(baseData,localData,cloudData){
+    if(!baseData||!Array.isArray(baseData.entries)||!Array.isArray(localData.entries)||!Array.isArray(cloudData.entries))return null;
+    if(baseData.person!==localData.person||baseData.person!==cloudData.person||baseData.month!==localData.month||baseData.month!==cloudData.month)return null;
+    const entryKey=e=>JSON.stringify([e.date,e.payee,e.purpose,e.site,e.receipt,e.amount,e.memo,e.photoData||null,e.fileType||null]);
+    const count=list=>{const m=new Map();for(const e of list){const k=entryKey(e);m.set(k,(m.get(k)||0)+1);}return m;};
+    const old=count(baseData.entries),lc=count(localData.entries),cc=count(cloudData.entries);
+    for(const [k,n] of old)if((lc.get(k)||0)<n||(cc.get(k)||0)<n)return null;
+    const fields=['a1','a2'];const result={...cloudData};
+    for(const field of fields){const b=Number(baseData[field])||0,l=Number(localData[field])||0,c=Number(cloudData[field])||0;
+      if(l!==b&&c!==b&&l!==c)return null;result[field]=l!==b?l:c;
+    }
+    const merged=cloudData.entries.slice();const remaining=new Map(cc);
+    for(const e of localData.entries){const k=entryKey(e),n=remaining.get(k)||0;
+      if(n>0)remaining.set(k,n-1);else merged.push(e);
+    }
+    result.entries=merged.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+    return result;
+  }
+  function protectedMerge(id,local,cloud,merged){
+    const stamp=Date.now();
+    localStorage.setItem('aga-expense-merge-backup-local:'+id.key+':'+stamp,JSON.stringify(local));
+    localStorage.setItem('aga-expense-merge-backup-cloud:'+id.key+':'+stamp,JSON.stringify(cloud));
+    localStorage.setItem('aga-expense-merge-proposed:'+id.key,JSON.stringify(merged));
+  }
   async function reconcile(id){
    const local=snapshot(id),lh=hash(local),st=loadState(id),r=await remote(id);
    const rh=r.value?hash(normalize(r.value)):null;
@@ -315,6 +340,17 @@ function choose(id,o){if(o.person!==id.person){say('同じ月に別の氏名の�
    // Identical data is not a conflict even if a previous pending flag remains.
    if(r.value&&lh===rh){dirty=false;halted=false;saveState(id,rh,r.etag,lh);say('最新です。自動同期中');return;}
    if(localChanged&&cloudChanged){
+     let ancestor=null;try{if(st&&st.cloud)ancestor=JSON.parse(st.cloud);}catch{}
+     const merged=ancestor&&r.value?appendOnlyMerge(ancestor,local,normalize(r.value)):null;
+     if(merged){
+       try{protectedMerge(id,local,normalize(r.value),merged);}catch(e){halted=true;say('バックアップ領域が不足したため統合を停止しました',true);return;}
+       if(!confirm('PCとOneDriveで別々に追加された明細を検出しました。\nPC '+local.entries.length+'件 / OneDrive '+r.value.entries.length+'件 → 統合 '+merged.entries.length+'件。\n元データを端末内に保護しました。統合してOneDriveへ保存しますか？')){halted=true;dirty=true;say('統合はキャンセルされました。データは上書きしていません',true);return;}
+       if(hash(snapshot(id))!==lh){halted=true;dirty=true;say('確認中に端末データが変わったため停止しました',true);return;}
+       apply(id,merged);lastLocal=hash(snapshot(id));dirty=true;
+       // ETag is still the original remote revision. upload() checks it again.
+       await upload(id);
+       say('追加明細を安全に統合しOneDriveへ保存しました');return;
+     }
      safeCopy(id,local);halted=true;dirty=true;
      say('競合：端末の未同期データを保護しました。自動読込・上書きを停止。JSONバックアップを保存してください。',true);return;
    }
