@@ -127,17 +127,24 @@ function norm(s){return String(s||'').normalize('NFKC').replace(/\r/g,'').replac
       if(dt.getFullYear()===y&&dt.getMonth()===mo-1&&dt.getDate()===d){date=`${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;break;}
     }
     let payee='';
-    // Prefer a short tollgate name near the header. OCR may add stray characters.
-    for(const x of compact.slice(0,15)){
-      if(!x.includes('料金所'))continue;
-      const idx=x.indexOf('料金所');
-      const before=x.slice(Math.max(0,idx-12),idx);
-      const m=before.match(/([一-龥]{2,6})$/);
-      if(m){payee=m[1].replace(/^上(?=鬼押$)/,'')+'料金所';break;}
+    // Prefer a company name from the receipt header over a shop or tollgate.
+    // A narrowly scoped OCR correction applies only when the toll-road context also matches.
+    const header=compact.slice(0,12);
+    const issuerLine=header.find(x=>/(株式会社|有限会社|合同会社)/.test(x)&&!/(領収|請求|登録番号|電話)/.test(x));
+    if(issuerLine){
+      const exact=issuerLine.match(/(?:株式会社|有限会社|合同会社)[一-龥ぁ-んァ-ヶー]{2,30}/);
+      if(exact)payee=exact[0];
+      if(/株式会社西武不動(?:産|し)/.test(issuerLine)&&/鬼押/.test(header.join(''))&&/料金所/.test(header.join(''))){
+        payee='株式会社西武不動産';
+      }
     }
     if(!payee){
-      const issuer=compact.slice(0,12).find(x=>/(株式会社|有限会社|合同会社)/.test(x)&&!/(領収|請求|登録番号|電話)/.test(x));
-      if(issuer)payee=(issuer.match(/(?:株式会社|有限会社|合同会社)[一-龥ぁ-んァ-ヶー]{2,25}/)||[])[0]||'';
+      for(const x of header){
+        if(!x.includes('料金所'))continue;
+        const before=x.slice(Math.max(0,x.indexOf('料金所')-12),x.indexOf('料金所'));
+        const m=before.match(/([一-龥]{2,6})$/);
+        if(m){payee=m[1].replace(/^上(?=鬼押$)/,'')+'料金所';break;}
+      }
     }
     const money=x=>{
       const found=[];
@@ -191,7 +198,7 @@ $('ocrStart').addEventListener('click',async()=>{
  const isPdf=file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf');
  const text=isPdf?await pdfTextOrImage(file):await ocrImage(file);
  $('ocrText').value=text; suggestion=parseReceipt(text);
- const a=suggestion; $('ocrCandidates').textContent='候補（抽出改善版2）：日付 '+(a.date||'不明')+' / 支払先 '+(a.payee||'不明')+' / 税込金額 '+(a.amount===null?'不明':a.amount.toLocaleString('ja-JP')+'円')+' / 用途候補 '+(a.purpose||'未判定');
+ const a=suggestion; $('ocrCandidates').textContent='候補（会社名優先版3）：日付 '+(a.date||'不明')+' / 支払先 '+(a.payee||'不明')+' / 税込金額 '+(a.amount===null?'不明':a.amount.toLocaleString('ja-JP')+'円')+' / 用途候補 '+(a.purpose||'未判定');
  $('ocrApply').disabled=!(a.date||a.payee||a.amount!==null);
  setStatus('読取が完了しました。候補を確認し、必要なら「候補を入力欄に反映」を押してください。');
  }catch(e){console.error(e);setStatus('OCRエラー：'+(e.message||String(e))+'。手入力で登録できます。',true);}finally{working=false;$('ocrStart').disabled=false;}
