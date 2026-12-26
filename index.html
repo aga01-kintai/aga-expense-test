@@ -56,7 +56,7 @@ if(!confirm('OneDriveの'+month+'（'+obj.person+'・'+obj.entries.length+'件�
 $('person').value=obj.person;$('advance1').value=obj.a1||0;$('advance2').value=obj.a2||0;
 localStorage.setItem('aga-person',obj.person);
 localStorage.setItem('aga-expense:'+obj.person+':'+month,JSON.stringify({entries:obj.entries,a1:obj.a1||0,a2:obj.a2||0}));
-$('month').dispatchEvent(new Event('change'));status('OneDriveから読み込みました: '+month+' ('+obj.entries.length+'件)');
+$('month').dispatchEvent(new Event('change'));window.dispatchEvent(new CustomEvent('expense-cloud-loaded',{detail:{person:obj.person,month}}));status('OneDriveから読み込みました: '+month+' ('+obj.entries.length+'件)');
 });
 controls();initialize().catch(e=>status('認証初期化エラー: '+e.message,true));
 })();
@@ -312,6 +312,8 @@ function choose(id,o){if(o.person!==id.person){say('同じ月に別の氏名の�
    const cloudChanged=st ? rh!==st.cloud : !!r.value;
    etag=r.etag;base=rh;lastLocal=lh;
    if(r.value&&!choose(id,r.value))return;
+   // Identical data is not a conflict even if a previous pending flag remains.
+   if(r.value&&lh===rh){dirty=false;halted=false;saveState(id,rh,r.etag,lh);say('最新です。自動同期中');return;}
    if(localChanged&&cloudChanged){
      safeCopy(id,local);halted=true;dirty=true;
      say('競合：端末の未同期データを保護しました。自動読込・上書きを停止。JSONバックアップを保存してください。',true);return;
@@ -386,6 +388,14 @@ resolveBtn.addEventListener('click',async()=>{
  }catch(e){halted=true;say('競合解決を中止：'+e.message,true);alert(e.message);}finally{working=false;resolveBtn.disabled=false;}
 });
 
+window.addEventListener('expense-cloud-loaded',async e=>{
+ const id=identity();if(!id||!account||working||e.detail.person!==id.person||e.detail.month!==id.month)return;
+ working=true;
+ try{const before=hash(snapshot(id)),r=await remote(id),rh=r.value?hash(normalize(r.value)):null;
+  if(r.value&&before===rh){base=rh;etag=r.etag;lastLocal=before;dirty=false;halted=false;context=account.homeAccountId+'|'+id.key;saveState(id,rh,r.etag,before);say('最新です。自動同期中');}
+  else{halted=true;say('読込後に差分が見つかりました。自動同期を停止しました',true);}
+ }catch(err){halted=true;say('同期状態の確認に失敗：'+err.message,true);}finally{working=false;}
+});
 $('autoSyncRetry').addEventListener('click',()=>tick(true));
 $('mslogin').addEventListener('click',()=>{say('ログイン処理中');});
 $('mslogout').addEventListener('click',()=>{if(timer)clearInterval(timer);account=null;halted=true;say('ログアウト');});
