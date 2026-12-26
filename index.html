@@ -290,6 +290,11 @@ const say=(s,bad=false)=>{label.textContent='自動同期：'+s;label.style.colo
 const cid='35a0282c-530d-4a91-b72e-f61bbf7941cb';
 const origin='https://aga01-kintai.github.io/aga-expense-test/';
 let auth=null,account=null,context='',etag=null,base=null,dirty=false,working=false,halted=false,lastLocal='',timer=null;
+  const stateKey=id=>'aga-expense-syncstate:'+id.key;
+  const loadState=id=>{try{return JSON.parse(localStorage.getItem(stateKey(id))||'null')}catch{return null}};
+  const saveState=(id,cloud,tag,local)=>localStorage.setItem(stateKey(id),JSON.stringify({cloud,tag,local}));
+  const markPending=id=>{const st=loadState(id);if(st){st.pending=true;localStorage.setItem(stateKey(id),JSON.stringify(st));}};
+  const safeCopy=(id,data)=>localStorage.setItem('aga-expense-unsynced:'+id.key,JSON.stringify(data));
 const identity=()=>{const person=$('person').value.trim(),month=$('month').value;return person&&/^\d{4}-\d{2}$/.test(month)?{person,month,key:'aga-expense:'+person+':'+month}:null;};
 const snapshot=id=>{let o={};try{o=JSON.parse(localStorage.getItem(id.key)||'{}')}catch{}return {version:1,person:id.person,month:id.month,a1:Number(o.a1)||0,a2:Number(o.a2)||0,entries:Array.isArray(o.entries)?o.entries:[]};};
 const hash=x=>JSON.stringify(x);
@@ -300,27 +305,36 @@ async function remote(id){const r=await request(graphPath(id));if(r.status===404
 function normalize(o){return {version:1,person:o.person,month:o.month,a1:Number(o.a1)||0,a2:Number(o.a2)||0,entries:o.entries||[]};}
 function apply(id,o){localStorage.setItem(id.key,JSON.stringify({entries:o.entries,a1:o.a1||0,a2:o.a2||0}));$('person').value=o.person;localStorage.setItem('aga-person',o.person);$('advance1').value=o.a1||0;$('advance2').value=o.a2||0;$('month').dispatchEvent(new Event('change'));}
 function choose(id,o){if(o.person!==id.person){say('同じ月に別の氏名のデータがあります。自動上書きを停止しました。',true);halted=true;return false;}return true;}
-async function reconcile(id){const r=await remote(id), local=snapshot(id),lh=hash(local),rh=r.value?hash(normalize(r.value)):null;etag=r.etag;
- if(!r.value){base=null;lastLocal=lh;dirty=false;if(local.entries.length||local.a1||local.a2){halted=true;say('クラウドにデータがありません。既存のローカルデータを保護するため自動保存を停止しました。',true);}else say('クラウドにデータがありません。入力後に自動保存します。');return;}
- if(!choose(id,r.value))return;
- base=rh;lastLocal=lh;dirty=lh!==rh;
- if(dirty){if(confirm('この端末とOneDriveの内容が異なります。OneDriveのデータをこの端末へ読み込みますか？\nキャンセルすると自動同期を停止します（データは削除しません）。')){apply(id,r.value);lastLocal=hash(snapshot(id));dirty=false;say('OneDriveから読み込みました。自動同期中');}else{halted=true;say('差分があるため停止しました。手動で内容を確認してください。',true);}}
- else say('最新です。自動同期中');
-}
+  async function reconcile(id){
+   const local=snapshot(id),lh=hash(local),st=loadState(id),r=await remote(id);
+   const rh=r.value?hash(normalize(r.value)):null;
+   const localChanged=st ? (st.pending||lh!==st.local) : (local.entries.length>0||local.a1||local.a2);
+   const cloudChanged=st ? rh!==st.cloud : !!r.value;
+   etag=r.etag;base=rh;lastLocal=lh;
+   if(r.value&&!choose(id,r.value))return;
+   if(localChanged&&cloudChanged){
+     safeCopy(id,local);halted=true;dirty=true;
+     say('競合：端末の未同期データを保護しました。自動読込・上書きを停止。JSONバックアップを保存してください。',true);return;
+   }
+   if(localChanged){dirty=true;say('端末の未同期変更があります。保存を再試行します');return;}
+   if(r.value&&lh!==rh){apply(id,r.value);lastLocal=hash(snapshot(id));}
+   dirty=false;saveState(id,rh,r.etag,lastLocal);
+   say(r.value?'最新です。自動同期中':'クラウドにデータがありません。入力後に自動保存します');
+  }
 async function upload(id){const data=snapshot(id),text=JSON.stringify({...data,savedAt:new Date().toISOString()});if(new Blob([text]).size>3*1024*1024){halted=true;throw Error('3MBを超えるため停止しました');}
  const check=await remote(id);if(check.value&&!choose(id,check.value))return;
- if(check.etag!==etag){halted=true;throw Error('他端末で更新されています。上書きせず停止しました。再確認してください');}
+ if(check.etag!==etag || (check.value?hash(normalize(check.value)):null)!==base){halted=true;throw Error('他端末で更新されています。上書きせず停止しました。再確認してください');}
  if(!check.value&&etag!==null){halted=true;throw Error('クラウド側で削除されています。停止しました');}
  const h={Authorization:'Bearer '+await access(),'Content-Type':'application/json'};if(etag)h['If-Match']=etag;else h['If-None-Match']='*';
  const r=await fetch('https://graph.microsoft.com/v1.0'+graphPath(id)+':/content',{method:'PUT',headers:h,body:text});
  if(!r.ok){if([409,412].includes(r.status))halted=true;throw Error('保存 '+r.status+'。競合の可能性があります');}
- const meta=await r.json();etag=meta.eTag||null;base=hash(data);lastLocal=base;dirty=hash(snapshot(id))!==base;say(dirty?'保存中の編集を次回再保存します':'OneDriveへ自動保存しました');
+ const meta=await r.json();etag=meta.eTag||null;base=hash(data);lastLocal=base;dirty=hash(snapshot(id))!==base;saveState(id,base,etag,base);if(dirty)markPending(id);say(dirty?'保存中の編集を次回再保存します':'OneDriveへ自動保存しました');
 }
 async function tick(force=false){if(working||!account||halted&&!force)return;const id=identity();if(!id)return;working=true;
  try{const ctx=account.homeAccountId+'|'+id.key;if(ctx!==context||force){context=ctx;halted=false;dirty=false;etag=null;base=null;await reconcile(id);return;}
- const local=hash(snapshot(id));if(local!==lastLocal){lastLocal=local;dirty=true;}
+ const local=hash(snapshot(id));if(local!==lastLocal){lastLocal=local;dirty=true;markPending(id);}
  if(dirty){if(base===null){say('クラウドに元データがないため、自動初回保存を行います');}await upload(id);}
- else{const before=hash(snapshot(id));const r=await remote(id);const rh=r.value?hash(normalize(r.value)):null;if(hash(snapshot(id))!==before){dirty=true;say('編集があったため自動読込を保留しました');return;}if(r.etag!==etag||rh!==base){if(r.value&&choose(id,r.value)){apply(id,r.value);base=rh;etag=r.etag;lastLocal=hash(snapshot(id));say('他端末の更新を読み込みました');}else if(!r.value){halted=true;say('クラウドのデータが削除されました。停止しました',true);}}}
+ else{const before=hash(snapshot(id));const r=await remote(id);const rh=r.value?hash(normalize(r.value)):null;if(hash(snapshot(id))!==before){dirty=true;markPending(id);say('編集があったため自動読込を保留しました');return;}if(r.etag!==etag||rh!==base){if(r.value&&choose(id,r.value)){apply(id,r.value);base=rh;etag=r.etag;lastLocal=hash(snapshot(id));saveState(id,base,etag,lastLocal);say('他端末の更新を読み込みました');}else if(!r.value){halted=true;say('クラウドのデータが削除されました。停止しました',true);}}}
  }catch(e){console.error('自動同期',e);say((e.message||String(e))+'。必要なら「同期を再確認」を押してください。',true);halted=true;}finally{working=false;}}
 async function init(){
  if(location.href.split(/[?#]/)[0]!==origin)return;
