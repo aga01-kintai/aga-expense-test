@@ -183,6 +183,7 @@ $('ocrStart').addEventListener('click',async()=>{
  const text=isPdf?await pdfTextOrImage(file):await ocrImage(file);
  $('ocrText').value=text; suggestion=parseReceipt(text);
  const a=suggestion; $('ocrCandidates').textContent='候補（会社名優先版3）：日付 '+(a.date||'不明')+' / 支払先 '+(a.payee||'不明')+' / 税込金額 '+(a.amount===null?'不明':a.amount.toLocaleString('ja-JP')+'円')+' / 用途候補 '+(a.purpose||'未判定');
+   window.dispatchEvent(new CustomEvent('expense-ocr-finished',{detail:{payee:a.payee||'',text}}));
  $('ocrApply').disabled=!(a.date||a.payee||a.amount!==null);
  setStatus('読取が完了しました。候補を確認し、必要なら「候補を入力欄に反映」を押してください。');
  }catch(e){console.error(e);setStatus('OCRエラー：'+(e.message||String(e))+'。手入力で登録できます。',true);}finally{working=false;$('ocrStart').disabled=false;}
@@ -581,14 +582,11 @@ init();
  }
  let last=null;
  $('ocrStart').addEventListener('click',()=>{last=null;},true);
- const observer=new MutationObserver(()=>{
-   const t=$('ocrCandidates').textContent;
-   const m=t.match(/支払先\s+(.+?)\s*\/\s*税込金額/);
-   if(!m||!$('ocrText').value.trim())return;
-   last={ocr:m[1]==='不明'?'':m[1].trim(),text:$('ocrText').value};
-   const found=match(last.ocr,last.text);
-   renderChoices(last.ocr,last.text);
- });observer.observe($('ocrCandidates'),{childList:true,characterData:true,subtree:true});
+   window.addEventListener('expense-ocr-finished',e=>{
+     const text=String(e.detail?.text||'');
+     last={ocr:String(e.detail?.payee||''),text};
+     try{renderChoices(last.ocr,text);}catch(err){console.error('OCR補正候補の表示',err);say('候補照合エラー：'+err.message);}
+   });
  function saveProposal(manual=false){
    if(!last||!last.text.trim()){if(manual)say('先にOCRで読み取ってください');return false;}
    const correct=$('payee').value.trim(),raw=last.ocr,ids=fingerprint(last.text);
