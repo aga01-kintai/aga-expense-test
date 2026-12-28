@@ -567,15 +567,22 @@ init();
      const phone=Boolean(ids.phone&&x.phone===ids.phone);
      const sim=similarity(ocr,x.ocr);
      const sig=signatureScore(sigNow,x.signature);
-     const mentioned=norm(x.payee).length>=4&&norm(text).includes(norm(x.payee));
+     const full=norm(text),merchant=norm(x.payee);
+     const mentioned=merchant.length>=4&&full.includes(merchant);
+     // OCR may split a merchant name with punctuation, e.g. JR 東日本 / JR-東日本.
+     const stripped=v=>v.replace(/[\s\-ー・.,，。:：|｜/／\\]/g,'');
+     const nearName=merchant.length>=4&&stripped(full).includes(stripped(merchant));
      // Weak fingerprint similarity is offered for review, never used to autofill.
-     if(!invoice&&!phone&&!mentioned&&sim<0.78&&sig<0.12)continue;
-     const confidence=invoice?1:phone?0.99:mentioned?0.96:Math.max(sim,sig);
+     if(!invoice&&!phone&&!mentioned&&!nearName&&sim<0.78&&sig<0.12)continue;
+     const confidence=invoice?1:phone?0.99:mentioned?0.96:nearName?0.93:Math.max(sim,sig);
      const signatureOnly=!invoice&&!phone&&sim<0.78;
      scores.push({...x,confidence,signatureOnly,rank:confidence*100+(x.approved?0.5:0)+(Number(x.count)||1)*0.001});
    }
    scores.sort((a,b)=>b.rank-a.rank);
-   return scores.slice(0,5);
+   // Keep only the highest-ranked evidence per normalized merchant.
+   const unique=new Map();
+   for(const x of scores){const id=norm(x.payee);if(!unique.has(id))unique.set(id,x);}
+   return [...unique.values()].slice(0,5);
  }
  function match(ocr,text){
    const scores=candidates(ocr,text),top=scores[0];if(!top)return null;
