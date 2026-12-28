@@ -598,8 +598,13 @@ init();
    panel.replaceChildren();
    const found=candidates(ocr,text);
    if(!found.length){say('今回のOCRと照合できる学習候補はありません。');return;}
-   say('学習済み候補があります。領収書の原本を確認して選択してください。');
+   say('学習済み候補があります（重複表示対策版）。領収書の原本を確認して選択してください。');
+   // Final display guard: never show the same merchant twice, even if old dictionary entries differ.
+   const displayed=new Set();
    for(const x of found){
+     const id=norm(x.payee).replace(/[\s\u3000・.．,，\-ー]/g,'');
+     if(displayed.has(id))continue;
+     displayed.add(id);
      const row=document.createElement('div');row.style.margin='8px 0';
      const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.style.width='auto';
      btn.textContent='支払先に反映：'+x.payee+'（一致度 '+Math.round(x.confidence*100)+'%）';
