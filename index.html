@@ -103,13 +103,23 @@ function norm(s){return String(s||'').normalize('NFKC').replace(/\r/g,'').replac
     // Normalize per line for labels, but retain original OCR text for review.
     const compact=lines.map(x=>x.replace(/\s+/g,''));
     const all=compact.join('');
-    const datePattern=/(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})/;
-    let date='';
-    for(const line of compact){
-      const m=line.match(datePattern);if(!m)continue;
-      const y=+m[1],mo=+m[2],d=+m[3],dt=new Date(y,mo-1,d);
-      if(dt.getFullYear()===y&&dt.getMonth()===mo-1&&dt.getDate()===d){date=`${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;break;}
+    // Read dates with OCR-inserted spaces and 0/O confusion only inside date digits.
+    const dateCandidates=[];
+    const datePattern=/(20[0-9Oo]{2})\s*(?:年|[-/.])\s*([0-9Oo]{1,2})\s*(?:月|[-/.])\s*([0-9Oo]{1,2})\s*(?:日)?/g;
+    const dateLines=lines.map(x=>x.normalize('NFKC').replace(/([0-9Oo])\s+(?=[0-9Oo])/g,'$1'));
+    for(let i=0;i<dateLines.length;i++){
+      const x=dateLines[i].replace(/\s+/g,'');
+      for(const m of x.matchAll(datePattern)){
+        const y=Number(m[1].replace(/[Oo]/g,'0')),mo=Number(m[2].replace(/[Oo]/g,'0')),d=Number(m[3].replace(/[Oo]/g,'0'));
+        const dt=new Date(y,mo-1,d);
+        if(y<2000||y>2100||dt.getFullYear()!==y||dt.getMonth()!==mo-1||dt.getDate()!==d)continue;
+        const label=(dateLines[i-1]||'')+' '+x;
+        const weight=/(利用日付|ご利用日付|発行日|取引日|領収日)/.test(label)?3:/(日時|日付)/.test(label)?2:1;
+        dateCandidates.push({date:`${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`,weight});
+      }
     }
+    dateCandidates.sort((a,b)=>b.weight-a.weight);
+    const date=dateCandidates[0]?.date||'';
     let payee='';
     // Prefer a company name from the receipt header over a shop or tollgate.
     // A narrowly scoped OCR correction applies only when the toll-road context also matches.
@@ -130,25 +140,35 @@ function norm(s){return String(s||'').normalize('NFKC').replace(/\r/g,'').replac
         if(m){payee=m[1].replace(/^上(?=鬼押$)/,'')+'料金所';break;}
       }
     }
+    // Parse only amounts attached to a currency marker; never infer from bare card numbers.
     const money=x=>{
-      const found=[];
-      for(const m of x.matchAll(/(?:[¥￥])?(\d{1,3}(?:,\d{3})+|\d{1,7})円|[¥￥](\d{1,3}(?:,\d{3})+|\d{1,7})(?!\d)/g)){
-        const v=Number((m[1]||m[2]).replace(/,/g,''));if(v>0)found.push(v);
+      const result=[];
+      const clean=x.normalize('NFKC').replace(/\s+/g,'').replace(/([0-9])(?=[Oo](?:円|$))/g,'$1');
+      const patterns=[/(?:[¥￥]|金額?)([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})(?:円)?/g, /([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})円/g];
+      for(const re of patterns)for(const m of clean.matchAll(re)){
+        const n=Number(m[1].replace(/,/g,''));if(Number.isSafeInteger(n)&&n>0&&n<=9999999)result.push(n);
       }
-      return found;
+      return [...new Set(result)];
     };
     let amount=null;
-    // Use only explicit payment/total labels, never tax-base or card-number lines.
-    const preferred=/(合計|総合計|税込合計|お支払金額|ご請求金額|通行料金|利用額|領収金額|TOTAL)/i;
-    const excluded=/(内税|税抜|税対象額|対象額|消費税|カード番号|会員No|伝票No|承認No|釣銭|お釣り)/i;
-    const values=[];
+    const preferred=/(税込合計|総合計|お支払金額|支払金額|ご請求金額|領収金額|購入金額|ご利用金額|通行料金|利用額|合計|TOTAL)/i;
+    const excluded=/(内税|税抜|税対象額|対象額|消費税|カード番号|会員No|伝票No|承認No|釣銭|お釣り|税率)/i;
+    const amounts=[];
     for(let i=0;i<compact.length;i++){
       const x=compact[i];if(!preferred.test(x)||excluded.test(x))continue;
       let nums=money(x);
       if(nums.length===0&&i+1<compact.length&&!excluded.test(compact[i+1]))nums=money(compact[i+1]);
-      if(nums.length===1)values.push(nums[0]);
+      if(nums.length===1)amounts.push(nums[0]);
     }
-    if(values.length&&values.every(v=>v===values[0]))amount=values[0];
+    if(amounts.length&&amounts.every(v=>v===amounts[0]))amount=amounts[0];
+    // Single, explicitly yen-denominated amount is a reviewable fallback only.
+    if(amount===null&&amounts.length===0){
+      const candidates=[];
+      for(const line of compact){if(excluded.test(line)||/(カード|番号|電話|日付|時刻)/.test(line))continue;
+        candidates.push(...money(line));}
+      const distinct=[...new Set(candidates)];
+      if(distinct.length===1)amount=distinct[0];
+    }
     const purpose=/(有料道路|高速道路|料金所|通行料金|通行料|ETC)/i.test(all)?'通行料':
       /(ガソリン|軽油|給油|燃料|ENEOS|出光)/i.test(all)?'燃料代':
       /(駐車|パーキング)/i.test(all)?'駐車代':
@@ -182,7 +202,7 @@ $('ocrStart').addEventListener('click',async()=>{
  const isPdf=file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf');
  const text=isPdf?await pdfTextOrImage(file):await ocrImage(file);
  $('ocrText').value=text; suggestion=parseReceipt(text);
- const a=suggestion; $('ocrCandidates').textContent='候補（会社名優先版3）：日付 '+(a.date||'不明')+' / 支払先 '+(a.payee||'不明')+' / 税込金額 '+(a.amount===null?'不明':a.amount.toLocaleString('ja-JP')+'円')+' / 用途候補 '+(a.purpose||'未判定');
+ const a=suggestion; $('ocrCandidates').textContent='候補（日付・金額改善版4）：日付 '+(a.date||'不明')+' / 支払先 '+(a.payee||'不明')+' / 税込金額 '+(a.amount===null?'不明':a.amount.toLocaleString('ja-JP')+'円')+' / 用途候補 '+(a.purpose||'未判定');
    window.dispatchEvent(new CustomEvent('expense-ocr-finished',{detail:{payee:a.payee||'',text}}));
  $('ocrApply').disabled=!(a.date||a.payee||a.amount!==null);
  setStatus('読取が完了しました。候補を確認し、必要なら「候補を入力欄に反映」を押してください。');
