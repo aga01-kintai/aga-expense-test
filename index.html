@@ -140,35 +140,38 @@ function norm(s){return String(s||'').normalize('NFKC').replace(/\r/g,'').replac
         if(m){payee=m[1].replace(/^上(?=鬼押$)/,'')+'料金所';break;}
       }
     }
-    // Parse only amounts attached to a currency marker; never infer from bare card numbers.
+    // OCR amount extraction: label may be corrupted, so prioritize explicit yen amounts.
+    // Never use bare numbers, card IDs, dates or tax-only figures as payment amounts.
     const money=x=>{
-      const result=[];
-      const clean=x.normalize('NFKC').replace(/\s+/g,'').replace(/([0-9])(?=[Oo](?:円|$))/g,'$1');
-      const patterns=[/(?:[¥￥]|金額?)([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})(?:円)?/g, /([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})円/g];
-      for(const re of patterns)for(const m of clean.matchAll(re)){
-        const n=Number(m[1].replace(/,/g,''));if(Number.isSafeInteger(n)&&n>0&&n<=9999999)result.push(n);
+      const clean=String(x||'').normalize('NFKC').replace(/[ \t\u3000]+/g,'').replace(/[，]/g,',');
+      const found=[];
+      const pattern=/(?:[¥￥]\s*|金\s*)?([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})\s*円|[¥￥]\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,7})(?![0-9])/g;
+      for(const m of clean.matchAll(pattern)){
+        const n=Number((m[1]||m[2]).replace(/,/g,''));
+        if(Number.isSafeInteger(n)&&n>0&&n<=9999999)found.push(n);
       }
-      return [...new Set(result)];
+      return [...new Set(found)];
     };
     let amount=null;
-    const preferred=/(税込合計|総合計|お支払金額|支払金額|ご請求金額|領収金額|購入金額|ご利用金額|通行料金|利用額|合計|TOTAL)/i;
-    const excluded=/(内税|税抜|税対象額|対象額|消費税|カード番号|会員No|伝票No|承認No|釣銭|お釣り|税率)/i;
-    const amounts=[];
+    const preferred=/(税込合計|総合計|お支払金額|支払金額|ご請求金額|領収金額|購入金額|ご利用金額|通行料金|利用額|合計|TOTAL|入金額|入金金額)/i;
+    const excluded=/(内税|税抜|税対象額|対象額|消費税|会員No|伝票No|承認No|釣銭|お釣り|税率|カード番号|電話番号)/i;
+    const strong=[],review=[];
     for(let i=0;i<compact.length;i++){
-      const x=compact[i];if(!preferred.test(x)||excluded.test(x))continue;
+      const x=compact[i];
+      if(excluded.test(x))continue;
       let nums=money(x);
-      if(nums.length===0&&i+1<compact.length&&!excluded.test(compact[i+1]))nums=money(compact[i+1]);
-      if(nums.length===1)amounts.push(nums[0]);
+      if(preferred.test(x)){
+        if(!nums.length&&i+1<compact.length&&!excluded.test(compact[i+1]))nums=money(compact[i+1]);
+        if(nums.length===1)strong.push(nums[0]);
+      }
+      // Even if the label is corrupted, an explicit yen amount is reviewable.
+      // Card payment breakdowns may repeat the same total, which is not a conflict.
+      if(nums.length===1&&!/(番号|電話|日付|時刻)/.test(x))review.push(nums[0]);
     }
-    if(amounts.length&&amounts.every(v=>v===amounts[0]))amount=amounts[0];
-    // Single, explicitly yen-denominated amount is a reviewable fallback only.
-    if(amount===null&&amounts.length===0){
-      const candidates=[];
-      for(const line of compact){if(excluded.test(line)||/(カード|番号|電話|日付|時刻)/.test(line))continue;
-        candidates.push(...money(line));}
-      const distinct=[...new Set(candidates)];
-      if(distinct.length===1)amount=distinct[0];
-    }
+    const distinctStrong=[...new Set(strong)],distinctReview=[...new Set(review)];
+    if(distinctStrong.length===1)amount=distinctStrong[0];
+    else if(distinctStrong.length===0&&distinctReview.length===1)amount=distinctReview[0];
+    // Conflicting totals are intentionally left unknown for manual verification.
     const purpose=/(有料道路|高速道路|料金所|通行料金|通行料|ETC)/i.test(all)?'通行料':
       /(ガソリン|軽油|給油|燃料|ENEOS|出光)/i.test(all)?'燃料代':
       /(駐車|パーキング)/i.test(all)?'駐車代':
@@ -202,7 +205,7 @@ $('ocrStart').addEventListener('click',async()=>{
  const isPdf=file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf');
  const text=isPdf?await pdfTextOrImage(file):await ocrImage(file);
  $('ocrText').value=text; suggestion=parseReceipt(text);
- const a=suggestion; $('ocrCandidates').textContent='候補（日付・金額改善版4）：日付 '+(a.date||'不明')+' / 支払先 '+(a.payee||'不明')+' / 税込金額 '+(a.amount===null?'不明':a.amount.toLocaleString('ja-JP')+'円')+' / 用途候補 '+(a.purpose||'未判定');
+ const a=suggestion; $('ocrCandidates').textContent='候補（金額OCR補正版5）：日付 '+(a.date||'不明')+' / 支払先 '+(a.payee||'不明')+' / 税込金額 '+(a.amount===null?'不明':a.amount.toLocaleString('ja-JP')+'円')+' / 用途候補 '+(a.purpose||'未判定');
    window.dispatchEvent(new CustomEvent('expense-ocr-finished',{detail:{payee:a.payee||'',text}}));
  $('ocrApply').disabled=!(a.date||a.payee||a.amount!==null);
  setStatus('読取が完了しました。候補を確認し、必要なら「候補を入力欄に反映」を押してください。');
